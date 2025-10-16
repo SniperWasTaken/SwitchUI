@@ -1,0 +1,444 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User and Authentication
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Subscription and billing
+  subscriptionTier String @default("free") // free, starter, creator, pro, scale, business, enterprise
+  creditsBalance   Int    @default(10000) // Monthly credits
+  creditsUsed      Int    @default(0)
+  stripeCustomerId String?
+  
+  // Team and workspace
+  workspaceId String?
+  role        String @default("owner") // owner, admin, editor, viewer
+  
+  accounts      Account[]
+  sessions      Session[]
+  projects      Project[]
+  voices        Voice[]
+  usageLogs     UsageLog[]
+  workspace     Workspace?      @relation(fields: [workspaceId], references: [id])
+  jobs          Job[]
+  dubbingProjects DubbingProject[]
+  chatbots      Chatbot[]
+  musicTracks   MusicTrack[]
+  subscription  Subscription?
+  invoices      Invoice[]
+  apiKeys       ApiKey[]
+  webhooks      WebhookEndpoint[]
+  templates     Template[]
+  
+  @@map(name: "users")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// Workspace and Team Management
+model Workspace {
+  id          String   @id @default(cuid())
+  name        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Billing and limits
+  subscriptionTier String @default("free")
+  totalSeats       Int    @default(1)
+  usedSeats        Int    @default(1)
+  creditsBalance   Int    @default(10000)
+  creditsUsed      Int    @default(0)
+  
+  users    User[]
+  projects Project[]
+  voices   Voice[]
+}
+
+// Projects and Studio
+model Project {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  userId      String
+  workspaceId String?
+  
+  // Project settings
+  language    String @default("en")
+  sampleRate  Int    @default(44100)
+  
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id])
+  tracks    Track[]
+  exports   Export[]
+}
+
+model Track {
+  id        String   @id @default(cuid())
+  name      String
+  projectId String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Track content
+  text      String?
+  voiceId   String?
+  audioUrl  String?
+  startTime Float    @default(0)
+  duration  Float?
+  
+  // Audio settings
+  speed     Float @default(1.0)
+  pitch     Float @default(1.0)
+  volume    Float @default(1.0)
+  
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  voice   Voice?  @relation(fields: [voiceId], references: [id])
+}
+
+model Export {
+  id        String   @id @default(cuid())
+  projectId String
+  createdAt DateTime @default(now())
+  
+  // Export settings
+  format     String // mp3, wav, pcm
+  quality    String // 128kbps, 192kbps, 44.1kHz
+  audioUrl   String
+  fileSize   Int
+  
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// Voice Management
+model Voice {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Voice properties
+  language    String
+  gender      String // male, female, neutral
+  age         String // young, adult, elderly
+  accent      String?
+  
+  // Voice type and ownership
+  type        String // preset, instant_clone, professional_clone
+  isPublic    Boolean @default(false)
+  userId      String?
+  workspaceId String?
+  
+  // Cloning data
+  sampleAudioUrls String? // JSON array of sample audio URLs
+  trainingStatus  String? // pending, processing, completed, failed
+  
+  user      User?       @relation(fields: [userId], references: [id])
+  workspace Workspace?  @relation(fields: [workspaceId], references: [id])
+  tracks    Track[]
+  jobs      Job[]
+}
+
+// TTS and STT Jobs
+model Job {
+  id        String   @id @default(cuid())
+  type      String   // tts, stt, voice_clone, dubbing, music_gen
+  status    String   // pending, processing, completed, failed
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Job input
+  inputText   String?
+  inputAudio  String? // URL to input audio
+  inputVideo  String? // URL to input video
+  
+  // Job configuration
+  voiceId     String?
+  language    String?
+  settings    String? // JSON configuration
+  
+  // Job output
+  outputAudio String? // URL to output audio
+  outputVideo String? // URL to output video
+  outputText  String? // Transcribed text
+  
+  // Usage tracking
+  creditsUsed Int     @default(0)
+  userId      String
+  
+  user  User   @relation(fields: [userId], references: [id])
+  voice Voice? @relation(fields: [voiceId], references: [id])
+}
+
+// Dubbing Studio
+model DubbingProject {
+  id          String   @id @default(cuid())
+  name        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Video and subtitle data
+  originalVideoUrl String
+  subtitleUrl      String? // SRT/VTT file
+  targetLanguage   String
+  
+  // Processing status
+  status          String @default("pending") // pending, processing, completed
+  dubbedVideoUrl  String?
+  
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+  
+  segments DubbingSegment[]
+}
+
+model DubbingSegment {
+  id               String @id @default(cuid())
+  dubbingProjectId String
+  
+  // Segment timing and content
+  startTime Float
+  endTime   Float
+  text      String
+  voiceId   String?
+  audioUrl  String?
+  
+  project DubbingProject @relation(fields: [dubbingProjectId], references: [id], onDelete: Cascade)
+}
+
+// Conversational AI
+model Chatbot {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Chatbot configuration
+  voiceId          String?
+  systemPrompt     String?
+  welcomeMessage   String?
+  language         String @default("en")
+  
+  // Integration settings
+  websiteUrl       String?
+  widgetSettings   String? // JSON configuration
+  
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+  
+  conversations Conversation[]
+}
+
+model Conversation {
+  id        String   @id @default(cuid())
+  chatbotId String
+  sessionId String
+  createdAt DateTime @default(now())
+  
+  chatbot  Chatbot   @relation(fields: [chatbotId], references: [id], onDelete: Cascade)
+  messages Message[]
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  createdAt      DateTime @default(now())
+  
+  // Message content
+  role      String // user, assistant
+  text      String
+  audioUrl  String?
+  
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+}
+
+// Music and SFX
+model MusicTrack {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  
+  // Music properties
+  genre       String
+  mood        String
+  duration    Float
+  bpm         Int?
+  key         String?
+  
+  // File information
+  audioUrl    String
+  fileSize    Int
+  
+  // Licensing
+  isRoyaltyFree Boolean @default(true)
+  licenseType   String  @default("social_ads") // social_ads, commercial, extended
+  
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+}
+
+// Usage and Billing
+model UsageLog {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  
+  // Usage details
+  operation   String // tts, stt, voice_clone, dubbing, music_gen
+  credits     Int
+  inputSize   Int? // characters for TTS, seconds for STT
+  outputSize  Int? // seconds of audio generated
+  
+  // Context
+  userId    String
+  projectId String?
+  jobId     String?
+  
+  user User @relation(fields: [userId], references: [id])
+}
+
+model Subscription {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Stripe data
+  stripeSubscriptionId String  @unique
+  stripePriceId        String
+  stripeCustomerId     String
+  
+  // Subscription details
+  tier           String // starter, creator, pro, scale, business, enterprise
+  status         String // active, canceled, past_due
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  
+  // Usage and billing
+  creditsIncluded Int
+  creditsUsed     Int @default(0)
+  overageCredits  Int @default(0)
+  
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id])
+}
+
+model Invoice {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  
+  // Stripe data
+  stripeInvoiceId String @unique
+  
+  // Invoice details
+  amount       Int // in cents
+  currency     String @default("usd")
+  status       String // paid, open, void
+  paidAt       DateTime?
+  
+  // Usage breakdown
+  baseAmount    Int // subscription fee
+  overageAmount Int // extra credits
+  
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+}
+
+// API and Webhooks
+model ApiKey {
+  id        String   @id @default(cuid())
+  name      String
+  key       String   @unique
+  createdAt DateTime @default(now())
+  lastUsed  DateTime?
+  
+  // Permissions and limits
+  permissions String // JSON array of allowed operations
+  rateLimit   Int    @default(100) // requests per minute
+  
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+}
+
+model WebhookEndpoint {
+  id        String   @id @default(cuid())
+  url       String
+  events    String   // JSON array of event types
+  secret    String
+  createdAt DateTime @default(now())
+  
+  isActive Boolean @default(true)
+  
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+}
+
+// Templates and Onboarding
+model Template {
+  id          String   @id @default(cuid())
+  name        String
+  description String
+  category    String   // podcast, audiobook, ad, localization
+  createdAt   DateTime @default(now())
+  
+  // Template content
+  content     String   // JSON structure with tracks, voices, settings
+  previewUrl  String?
+  
+  isPublic Boolean @default(true)
+  userId   String?
+  user     User?   @relation(fields: [userId], references: [id])
+}
