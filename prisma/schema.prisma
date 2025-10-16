@@ -1,0 +1,329 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Subscription and billing
+  subscriptionId     String?
+  subscriptionStatus String? // active, canceled, past_due, etc.
+  subscriptionPlan   String? // free, starter, creator, pro, scale, business, enterprise
+  subscriptionEndsAt DateTime?
+  
+  // Credits and usage
+  creditsRemaining Int @default(10000) // Free tier starts with 10k credits
+  creditsUsed      Int @default(0)
+  creditsPurchased Int @default(0)
+  
+  // Team management
+  workspaceId String?
+  role        String  @default("owner") // owner, admin, editor, viewer
+  invitedBy   String?
+  
+  // API access
+  apiKey     String? @unique
+  apiKeyName String?
+  
+  // Relationships
+  accounts     Account[]
+  sessions     Session[]
+  workspaces   Workspace[] @relation("WorkspaceMembers")
+  ownedWorkspaces Workspace[] @relation("WorkspaceOwner")
+  projects     Project[]
+  voices       Voice[]
+  voiceClones  VoiceClone[]
+  jobs         Job[]
+  usageLogs    UsageLog[]
+  invoices     Invoice[]
+  webhooks     Webhook[]
+}
+
+model Workspace {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Billing
+  subscriptionId     String?
+  subscriptionStatus String?
+  subscriptionPlan   String?
+  subscriptionEndsAt DateTime?
+  creditsRemaining   Int @default(0)
+  creditsUsed        Int @default(0)
+  creditsPurchased   Int @default(0)
+  
+  // Settings
+  settings Json?
+  
+  // Relationships
+  ownerId String
+  owner   User   @relation("WorkspaceOwner", fields: [ownerId], references: [id])
+  members User[] @relation("WorkspaceMembers")
+  projects Project[]
+  voices  Voice[]
+  jobs    Job[]
+  usageLogs UsageLog[]
+  invoices Invoice[]
+  webhooks Webhook[]
+}
+
+model Project {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  type        String   // tts, stt, dubbing, music, conversation
+  status      String   @default("draft") // draft, processing, completed, failed
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Project data
+  settings Json?
+  metadata Json?
+  
+  // Relationships
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id])
+  tracks      Track[]
+  jobs        Job[]
+}
+
+model Track {
+  id        String   @id @default(cuid())
+  name      String
+  type      String   // audio, text, video
+  content   String?  // text content for TTS
+  audioUrl  String?  // generated audio URL
+  videoUrl  String?  // video URL for dubbing
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Track settings
+  settings Json?
+  
+  // Relationships
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id])
+  voiceId   String?
+  voice     Voice?  @relation(fields: [voiceId], references: [id])
+  jobId     String?
+  job       Job?    @relation(fields: [jobId], references: [id])
+}
+
+model Voice {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  language    String   @default("en")
+  gender      String?  // male, female, neutral
+  age         String?  // young, middle, old
+  accent      String?
+  category    String?  // professional, casual, character, etc.
+  
+  // Voice settings
+  settings Json?
+  
+  // Audio samples
+  sampleUrl String?
+  previewUrl String?
+  
+  // Voice cloning
+  isClone      Boolean @default(false)
+  isPublic     Boolean @default(false)
+  cloneType    String? // instant, professional
+  trainingData Json?   // training samples metadata
+  
+  // Usage stats
+  usageCount Int @default(0)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relationships
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id])
+  tracks      Track[]
+  voiceClones VoiceClone[]
+}
+
+model VoiceClone {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  status      String   @default("pending") // pending, training, completed, failed
+  cloneType   String   // instant, professional
+  
+  // Training data
+  trainingSamples Json? // array of sample URLs and metadata
+  qualityScore    Float?
+  
+  // Generated voice
+  voiceId String?
+  voice   Voice?  @relation(fields: [voiceId], references: [id])
+  
+  // Processing
+  jobId     String?
+  job       Job?    @relation(fields: [jobId], references: [id])
+  error     String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relationships
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id])
+}
+
+model Job {
+  id        String   @id @default(cuid())
+  type      String   // tts, stt, voice_clone, dubbing, music
+  status    String   @default("pending") // pending, processing, completed, failed
+  priority  Int      @default(0)
+  
+  // Job data
+  input     Json?    // input parameters
+  output    Json?    // output data
+  progress  Int      @default(0) // 0-100
+  error     String?
+  
+  // Usage tracking
+  creditsUsed Int @default(0)
+  
+  // Processing
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relationships
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id])
+  projectId   String?
+  project     Project?  @relation(fields: [projectId], references: [id])
+  trackId     String?
+  track       Track?    @relation(fields: [trackId], references: [id])
+  voiceCloneId String?
+  voiceClone  VoiceClone? @relation(fields: [voiceCloneId], references: [id])
+  usageLogs   UsageLog[]
+}
+
+model UsageLog {
+  id        String   @id @default(cuid())
+  type      String   // tts, stt, voice_clone, dubbing, music
+  credits   Int
+  details   Json?    // additional usage details
+  
+  createdAt DateTime @default(now())
+  
+  // Relationships
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id])
+  jobId       String?
+  job         Job?      @relation(fields: [jobId], references: [id])
+}
+
+model Invoice {
+  id          String   @id @default(cuid())
+  stripeId    String   @unique
+  amount      Int      // in cents
+  currency    String   @default("usd")
+  status      String   // paid, pending, failed
+  description String?
+  
+  // Billing period
+  periodStart DateTime
+  periodEnd   DateTime
+  
+  // Invoice data
+  lineItems Json?
+  metadata  Json?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relationships
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id])
+}
+
+model Webhook {
+  id        String   @id @default(cuid())
+  url       String
+  events    String[] // array of event types
+  secret    String
+  isActive  Boolean  @default(true)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relationships
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
