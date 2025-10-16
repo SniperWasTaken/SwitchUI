@@ -1,0 +1,332 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// Pricing plans supported by the application
+enum Plan {
+  FREE
+  STARTER
+  CREATOR
+  PRO
+  SCALE
+  BUSINESS
+  ENTERPRISE
+}
+
+/// Roles for workspace members
+enum Role {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+/// Types of projects users can create
+enum ProjectType {
+  STUDIO
+  DUBBING
+  TRANSCRIPTION
+  MUSIC
+}
+
+/// Job types processed by the backend
+enum JobType {
+  TTS
+  STT
+  VOICE_CLONE_INSTANT
+  VOICE_CLONE_PRO
+  DUBBING
+  TRANSCRIPTION
+  MUSIC
+  SFX
+}
+
+/// Job status lifecycle
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+/// Voice training status
+enum VoiceStatus {
+  AVAILABLE
+  TRAINING
+  QUEUED
+  FAILED
+  ARCHIVED
+}
+
+/// Type of cloning flow
+enum CloneType {
+  STARTER
+  PRO
+}
+
+/// Status of voice clone request
+enum CloneStatus {
+  PENDING
+  IN_REVIEW
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id                 String     @id @default(cuid())
+  email              String     @unique
+  passwordHash       String
+  name               String?
+  imageUrl           String?
+  defaultWorkspaceId String?
+  // Many users can share the same default workspace
+  defaultWorkspace   Workspace? @relation("DefaultWorkspace", fields: [defaultWorkspaceId], references: [id], onDelete: SetNull)
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  memberships     Membership[]
+  usageLogs       UsageLog[]
+  cloneRequests   CloneRequest[]
+  // Back relation for Workspace.owner
+  ownedWorkspaces Workspace[]    @relation("WorkspaceOwner")
+}
+
+model Workspace {
+  id               String   @id @default(cuid())
+  name             String
+  slug             String   @unique
+  type             String? // Personal, Team, Business
+  ownerId          String?
+  owner            User?    @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  plan             Plan     @default(FREE)
+  stripeCustomerId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Quotas & seats
+  creditsMonthly Int @default(10000)
+  seatsIncluded  Int @default(1)
+  seatCount      Int @default(1)
+
+  // Back relation for User.defaultWorkspace
+  defaultForUsers User[] @relation("DefaultWorkspace")
+
+  memberships   Membership[]
+  projects      Project[]
+  assets        Asset[]
+  apiKeys       ApiKey[]
+  voices        Voice[]
+  jobs          Job[]
+  usageLogs     UsageLog[]
+  subscriptions Subscription[]
+  creditLedger  CreditLedger[]
+  templates     Template[]
+  webhookEvents WebhookEvent[]
+  cloneRequests CloneRequest[]
+}
+
+model Membership {
+  id          String   @id @default(cuid())
+  userId      String
+  workspaceId String
+  role        Role     @default(VIEWER)
+  createdAt   DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+}
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String?
+  keyPrefix   String // First few chars for display and lookup
+  keyHash     String // Hashed API key (not reversible)
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  // Back-rel for visibility through user memberships (no direct relation to User)
+
+  @@index([workspaceId, keyPrefix])
+}
+
+model Project {
+  id          String      @id @default(cuid())
+  workspaceId String
+  name        String
+  type        ProjectType @default(STUDIO)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  assets    Asset[]
+  usageLogs UsageLog[]
+}
+
+model Asset {
+  id          String   @id @default(cuid())
+  workspaceId String
+  projectId   String?
+  type        String // audio, video, subtitle, image, etc.
+  url         String
+  durationMs  Int?
+  mimeType    String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project      Project?      @relation(fields: [projectId], references: [id])
+  cloneSamples CloneSample[]
+}
+
+model Voice {
+  id              String      @id @default(cuid())
+  workspaceId     String?
+  name            String
+  description     String?
+  language        String? // BCP-47 code
+  provider        String // e.g., openai, elevenlabs, azure, custom
+  providerVoiceId String?
+  gender          String?
+  tags            String?
+  status          VoiceStatus @default(AVAILABLE)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  workspace    Workspace?     @relation(fields: [workspaceId], references: [id])
+  cloneResults CloneRequest[] @relation("ResultVoice")
+}
+
+model CloneRequest {
+  id             String      @id @default(cuid())
+  workspaceId    String
+  userId         String
+  type           CloneType   @default(STARTER)
+  status         CloneStatus @default(PENDING)
+  targetLanguage String?
+  notes          String?
+  provider       String? // Preferred cloning provider
+  resultVoiceId  String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resultVoice Voice?        @relation("ResultVoice", fields: [resultVoiceId], references: [id])
+  samples     CloneSample[]
+}
+
+model CloneSample {
+  id             String @id @default(cuid())
+  cloneRequestId String
+  assetId        String
+
+  cloneRequest CloneRequest @relation(fields: [cloneRequestId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([cloneRequestId, assetId])
+}
+
+model Job {
+  id          String    @id @default(cuid())
+  workspaceId String
+  type        JobType
+  status      JobStatus @default(QUEUED)
+  input       Json
+  output      Json?
+  error       String?
+  costCredits Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace           Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creditLedgerEntries CreditLedger[]
+}
+
+model UsageLog {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String?
+  projectId   String?
+  type        String
+  creditsUsed Int      @default(0)
+  units       String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id])
+  project   Project?  @relation(fields: [projectId], references: [id])
+
+  @@index([workspaceId, createdAt])
+}
+
+model CreditLedger {
+  id          String   @id @default(cuid())
+  workspaceId String
+  delta       Int // positive to add credits, negative to deduct
+  reason      String?
+  jobId       String?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  job       Job?      @relation(fields: [jobId], references: [id])
+
+  @@index([workspaceId, createdAt])
+}
+
+model Subscription {
+  id                   String    @id @default(cuid())
+  workspaceId          String
+  plan                 Plan      @default(FREE)
+  stripeCustomerId     String?
+  stripeSubscriptionId String?
+  status               String?
+  currentPeriodStart   DateTime?
+  currentPeriodEnd     DateTime?
+  seats                Int       @default(1)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model Template {
+  id          String   @id @default(cuid())
+  workspaceId String?
+  name        String
+  type        String // podcast, audiobook, ad, localization, etc.
+  content     Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id])
+}
+
+model WebhookEvent {
+  id          String   @id @default(cuid())
+  workspaceId String?
+  source      String // stripe, provider, system
+  eventId     String?
+  eventType   String?
+  payload     Json?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id])
+
+  @@index([source, createdAt])
+}
