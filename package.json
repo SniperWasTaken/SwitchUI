@@ -1,0 +1,21 @@
+{
+  "name": "audio-ai-studio",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "sdks/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @audio-ai-studio/shared && npm run build -w @audio-ai-studio/providers && npm run build -w @audio-ai-studio/job-manager && npm run build -w @audio-ai-studio/sdk && npm run build -w @audio-ai-studio/api",
+    "dev": "npm run dev -w @audio-ai-studio/api",
+    "dev:api": "npm run dev -w @audio-ai-studio/api",
+    "dev:web": "npm run dev -w @audio-ai-studio/web",
+    "start": "npm run start -w @audio-ai-studio/api",
+    "typecheck": "npm -ws run typecheck || true"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

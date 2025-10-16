@@ -1,0 +1,120 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  password  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  teamMemberships TeamMember[]
+  apiKeys   ApiKey[]
+}
+
+model Team {
+  id        String   @id @default(cuid())
+  name      String
+  plan      String   @default("FREE")
+  credits   Int      @default(10000)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  members   TeamMember[]
+  projects  Project[]
+  voices    Voice[]
+  usageLogs UsageLog[]
+  apiKeys   ApiKey[]
+  jobs      Job[]
+  conversations Conversation[]
+}
+
+model TeamMember {
+  id        String   @id @default(cuid())
+  team      Team     @relation(fields: [teamId], references: [id])
+  teamId    String
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  role      String   @default("VIEWER")
+  createdAt DateTime @default(now())
+}
+
+model ApiKey {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  team      Team?    @relation(fields: [teamId], references: [id])
+  teamId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  userId    String?
+  label     String?
+  createdAt DateTime @default(now())
+}
+
+model Project {
+  id        String   @id @default(cuid())
+  team      Team     @relation(fields: [teamId], references: [id])
+  teamId    String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Voice {
+  id        String   @id @default(cuid())
+  team      Team?    @relation(fields: [teamId], references: [id])
+  teamId    String?
+  name      String
+  language  String
+  gender    String?
+  kind      String   @default("system")
+  provider  String?
+  providerVoiceId String?
+  createdAt DateTime @default(now())
+}
+
+model Job {
+  id        String   @id @default(cuid())
+  team      Team     @relation(fields: [teamId], references: [id])
+  teamId    String
+  type      String
+  status    String   @default("queued")
+  resultUrl String?
+  error     String?
+  metadata  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model UsageLog {
+  id        String   @id @default(cuid())
+  team      Team     @relation(fields: [teamId], references: [id])
+  teamId    String
+  type      String
+  credits   Int
+  unit      String
+  metadata  String?
+  createdAt DateTime @default(now())
+}
+
+model Conversation {
+  id        String   @id @default(cuid())
+  team      Team     @relation(fields: [teamId], references: [id])
+  teamId    String
+  name      String
+  createdAt DateTime @default(now())
+  messages  ConversationMessage[]
+}
+
+model ConversationMessage {
+  id        String   @id @default(cuid())
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+  conversationId String
+  role      String
+  content   String
+  createdAt DateTime @default(now())
+}

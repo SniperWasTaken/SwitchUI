@@ -1,0 +1,14 @@
+node_modules
+npm-debug.log*
+dist
+build
+.env
+.env.*
+.storage
+*.sqlite
+*.sqlite-journal
+.prisma
+.next
+.vercel
+coverage
+.DS_Store
